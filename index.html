@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>2026秘書節-圓夢必成</title>
+    <style>
+        :root { --accent: #ea580c; }
+        * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+        
+        body, html { 
+            width: 100%; height: 100%; height: 100dvh; 
+            overflow: hidden; background-color: #000; 
+            font-family: -apple-system, system-ui, "Microsoft JhengHei", "Arial Black", sans-serif; 
+        }
+        
+        #game-container { 
+            position: relative; width: 100%; height: 100%; height: 100dvh; 
+            overflow: hidden; background: #000; 
+        }
+        
+        canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+        
+        #orientation-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100dvh;
+            background: #fff; z-index: 2000; display: none;
+            flex-direction: column; justify-content: center; align-items: center; text-align: center;
+            padding: 20px;
+        }
+        @media screen and (orientation: portrait) and (max-width: 1024px) {
+            #orientation-overlay { display: flex; }
+        }
+
+        #ui-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); z-index: 100; text-align: center; }
+        #ui-content { background: white; padding: 30px 40px; border-radius: 40px; box-shadow: 0 20px 50px rgba(0,0,0,0.2); border: 8px solid var(--accent); max-width: 550px; width: 90%; }
+        .hidden { display: none !important; }
+        
+        h1 { color: var(--accent); font-size: 1.8rem; margin-bottom: 12px; font-weight: 900; line-height: 1.4; }
+        p { font-size: 1.4rem; color: #1e293b; margin-bottom: 25px; line-height: 1.5; font-weight: 900; }
+        
+        .btn-start { padding: 18px 60px; font-size: 1.7rem; background: linear-gradient(135deg, #f97316, #ef4444); color: white; border: none; border-radius: 60px; cursor: pointer; font-weight: bold; box-shadow: 0 10px 30px rgba(239, 68, 68, 0.4); width: 100%; max-width: 320px; transition: transform 0.1s; }
+        .btn-start:active { transform: scale(0.95); }
+        
+        #score-board { position: absolute; top: 20px; left: 20px; font-size: 22px; font-weight: 900; color: #fff; background: var(--accent); padding: 8px 20px; border-radius: 50px; border: 3px solid #fff; z-index: 50; pointer-events: none; }
+        #bgm-toggle { position: absolute; top: 20px; right: 20px; background: #fff; padding: 10px 18px; border-radius: 30px; font-size: 14px; font-weight: bold; border: 2px solid var(--accent); z-index: 150; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        
+        .bonus-text { position: absolute; font-weight: 900; font-size: 44px; text-shadow: 3px 3px 0 #fff; pointer-events: none; animation: floatUp 0.8s ease-out forwards; z-index: 80; color: #fbbf24; }
+        @keyframes floatUp { 0% { transform: translateY(0) scale(0.8); opacity: 1; } 100% { transform: translateY(-160px) scale(1.6); opacity: 0; } }
+    </style>
+</head>
+<body onclick="unlockAudio()" ontouchstart="unlockAudio()">
+
+<div id="orientation-overlay">
+    <div style="font-size: 60px; margin-bottom: 20px;">🔄</div>
+    <h2 style="color: var(--accent); font-size: 2.2rem; margin-bottom: 15px;">請將手機轉為橫向</h2>
+    <p style="font-size: 1.1rem; color: #64748b; font-weight: bold;">點擊螢幕解鎖妳的專屬圓夢挑戰！</p>
+</div>
+
+<div id="game-container">
+    <div id="score-board">SCORE: 0</div>
+    <button id="bgm-toggle">🔊 音樂: 開</button>
+    
+    <div id="ui-overlay">
+        <div id="ui-content">
+            <h1 id="ui-title">2026 圓夢秘書節</h1>
+            <div id="ui-score" style="font-size:1.8rem; margin:10px 0; font-weight:bold;" class="hidden">最後得分: 0</div>
+            <p id="ui-desc">跑出精彩日常，圓夢必成！</p>
+            <div class="btn-group">
+                <button id="start-btn" class="btn-start" onclick="event.stopPropagation(); startGame()">開始挑戰</button>
+            </div>
+        </div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+/**
+ * 2026秘書節 - 圓夢必成 0118 圓夢火圈加量挑戰版
+ * 修改清單：
+ * 1. 火圈加量：出現權重顯著提高。
+ * 2. 障礙物增量：生成間隔縮減，讓賽道更豐富。
+ * 3. 5000分邏輯：貓、鞋、鍋、袋頻率與速度持續升級。
+ * 4. 視覺鎖定：所有細部要求（垃圾袋/ \結、貓眼尾、水桶環、電鍋柄）均保留。
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const scoreBoard = document.getElementById('score-board');
+const uiOverlay = document.getElementById('ui-overlay');
+const uiTitle = document.getElementById('ui-title');
+const uiScore = document.getElementById('ui-score');
+const startBtn = document.getElementById('start-btn');
+const bgmToggle = document.getElementById('bgm-toggle');
+const container = document.getElementById('game-container');
+
+// --- 核心變數 ---
+let width, height, score = 0, baseSpeed = 8.5, gameSpeed = 8.5, frameCount = 0; 
+let obstacles = [], heartEffects = [], cityBuildings = [];
+let isRunning = false, isWin = false, warmupTime = 0; 
+let lastTime = 0, nextSpawn = 0;
+let currentTheme = 'day', themeCounter = 0;
+const WIN_SCORE = 18000, THEME_INTERVAL = 100;
+
+// --- 音訊系統 (135 BPM 版) ---
+let audioCtx = null, masterGain = null, isMusicOn = true;
+let audioUnlocked = false, bgmTimer = null, bgmIdx = 0;
+
+const BPM = 135; 
+const BEAT = 60 / BPM;
+const FREQ = {
+    "1": 261.63, "1#": 277.18, "2": 293.66, "2#": 311.13, "3": 329.63, "4": 349.23,
+    "4#": 370.00, "5": 392.00, "5#": 415.30, "6": 440.00, "6#": 466.16, "7": 493.88,
+    "1+": 523.25, "1#+": 554.37, "2+": 587.33, "2#+": 622.25, "3+": 659.25,
+    "7-": 246.94, "6-": 220.00, "5-": 196.00
+};
+const DUR = { s: 0.5, q: 1.0 }; 
+
+const eliseMelody = [
+    ["3+", DUR.s], ["2#+", DUR.s], ["3+", DUR.s], ["2#+", DUR.s], ["3+", DUR.s], ["7", DUR.s], ["2+", DUR.s], ["1+", DUR.s], ["6", DUR.q],
+    [null, DUR.s], ["1", DUR.s], ["3", DUR.s], ["6", DUR.s], ["7", DUR.q],
+    [null, DUR.s], ["3", DUR.s], ["5#", DUR.s], ["7", DUR.s], ["1+", DUR.q],
+    [null, DUR.s], ["3", DUR.s], ["3+", DUR.s], ["2#+", DUR.s], ["3+", DUR.s], ["2#+", DUR.s], ["3+", DUR.s], ["7", DUR.s], ["2+", DUR.s], ["1+", DUR.s], ["6", DUR.q],
+    [null, DUR.s], ["1", DUR.s], ["3", DUR.s], ["6", DUR.s], ["7", DUR.q],
+    [null, DUR.s], ["3", DUR.s], ["1+", DUR.s], ["7", DUR.s], ["6", DUR.q], [null, DUR.q]
+];
+
+function unlockAudio() {
+    if (audioUnlocked) return;
+    initAudio();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    audioUnlocked = true;
+    startBGM(); 
+}
+
+function initAudio() {
+    if (audioCtx) return;
+    try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.8; 
+        masterGain.connect(audioCtx.destination);
+    } catch (e) {}
+}
+
+function startBGM() {
+    if (bgmTimer) clearTimeout(bgmTimer);
+    function playNextNote() {
+        if ((!isRunning && score > 0) || isWin) {
+            bgmTimer = setTimeout(playNextNote, 200);
+            return;
+        }
+        if (isMusicOn && audioCtx) {
+            const entry = eliseMelody[bgmIdx % eliseMelody.length];
+            const note = entry[0];
+            const beats = entry[1];
+            const durSec = beats * BEAT;
+            const t = audioCtx.currentTime;
+
+            if (note && FREQ[note]) {
+                const freq = FREQ[note];
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "square";
+                osc.frequency.setValueAtTime(freq, t);
+                const peak = isRunning ? 0.12 : 0.08;
+                gain.gain.setValueAtTime(0.0001, t);
+                gain.gain.exponentialRampToValueAtTime(peak, t + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t + durSec * 0.8);
+                osc.connect(gain);
+                gain.connect(masterGain);
+                osc.start(t);
+                osc.stop(t + durSec);
+            }
+            bgmIdx++;
+            bgmTimer = setTimeout(playNextNote, durSec * 1000);
+        } else {
+            bgmTimer = setTimeout(playNextNote, 200);
+        }
+    }
+    playNextNote();
+}
+
+function playCoinSound() { 
+    if(!audioCtx || !isMusicOn) return;
+    const t = audioCtx.currentTime;
+    [987.77, 1318.51].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.frequency.setValueAtTime(freq, t + i * 0.05);
+        g.gain.setValueAtTime(0.3, t + i * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.05 + 0.15);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(t + i * 0.05); osc.stop(t + i * 0.05 + 0.15);
+    });
+}
+
+function playDeathSound() { 
+    if (!audioCtx || !isMusicOn) return; 
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.5, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.3);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+}
+
+function playWinSound() {
+    if (!audioCtx || !isMusicOn) return;
+    [523, 659, 783, 1046].forEach((f, i) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.frequency.setValueAtTime(f, audioCtx.currentTime + i*0.15);
+        g.gain.setValueAtTime(0.3, audioCtx.currentTime + i*0.15);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + i*0.15 + 0.4);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(audioCtx.currentTime + i*0.15);
+        osc.stop(audioCtx.currentTime + i*0.15 + 0.4);
+    });
+}
+
+function drawHeart(x, y, size, color) {
+    ctx.save(); ctx.translate(x, y); ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-size/2, -size/2, -size, size/3, 0, size);
+    ctx.bezierCurveTo(size, size/3, size/2, -size/2, 0, 0);
+    ctx.fill(); ctx.restore();
+}
+
+// --- 角色系統：阿美 ---
+const player = {
+    x: 120, y: 0, w: 35, h: 75, vy: 0, g: 0.9, jumpS: -16,
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y);
+        let runCycle = frameCount * 0.18;
+        let bob = Math.abs(Math.cos(runCycle)) * 4; 
+        ctx.fillStyle = "rgba(0,0,0,0.15)"; ctx.beginPath(); ctx.ellipse(20, 80, 20, 5, 0, 0, Math.PI*2); ctx.fill();
+        this.drawBezierLimb(18, 62-bob, Math.sin(runCycle)*32, "#e0c4a8", 22);
+        this.drawBezierLimb(18, 62-bob, -Math.sin(runCycle)*32, "#ffe0bd", 22);
+        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(5, 28-bob); ctx.bezierCurveTo(10, 22-bob, 20, 22-bob, 25, 28-bob); ctx.lineTo(25, 48-bob); ctx.bezierCurveTo(20, 52-bob, 10, 52-bob, 5, 48-bob); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#d2b48c"; ctx.beginPath(); ctx.moveTo(5, 48-bob); ctx.lineTo(25, 48-bob); ctx.quadraticCurveTo(30, 62-bob, 25, 65-bob); ctx.lineTo(5, 65-bob); ctx.quadraticCurveTo(0, 62-bob, 5, 48-bob); ctx.fill();
+        this.drawBezierLimb(15, 30-bob, Math.cos(runCycle)*42, "#ffe0bd", 25);
+        ctx.fillStyle = "#ffe0bd"; ctx.beginPath(); ctx.arc(15, 16 - bob, 17, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#2d3436"; ctx.beginPath(); ctx.arc(12, 12 - bob, 19, Math.PI * 0.7, Math.PI * 2.3); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(0, 14 - bob, 12, 28, 5); ctx.fill();
+        ctx.restore();
+    },
+    drawBezierLimb(x, y, angle, color, len) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(angle * Math.PI / 180); 
+        ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.bezierCurveTo(-6, len/2, -6, len/2, -4, len); ctx.lineTo(4, len); ctx.bezierCurveTo(6, len/2, 6, len/2, 4, 0); ctx.closePath(); ctx.fill(); ctx.restore();
+    },
+    update(dt) { this.y += this.vy * dt; const ground = height - 60; if (this.y + this.h < ground) this.vy += this.g * dt; else { this.y = ground - this.h; this.vy = 0; } },
+    jump() { if (isRunning && !isWin) { this.vy = this.jumpS; } }
+};
+
+// --- 背景渲染 ---
+function initBuildings() { cityBuildings = []; for(let i=0; i<15; i++) { cityBuildings.push({ x: i * 250, h: 180 + Math.random() * 260, w: 100 + Math.random() * 40, color: ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#a78bfa", "#f472b6"][i % 6] }); } }
+function drawScene(dt) {
+    const themes = { 'day': {sky:["#fce7f3","#fdf2f8"],mts:["#fb7185","#e11d48","#be123c"]}, 'sunrise': {sky:["#f97316","#fef08a"],mts:["#ea580c","#c2410c","#7c2d12"]}, 'night': {sky:["#020617","#0f172a"],mts:["#1e1b4b","#0f172a","#020617"]} };
+    let theme = themes[currentTheme] || themes['day'];
+    let skyGrd = ctx.createLinearGradient(0, 0, 0, height); skyGrd.addColorStop(0, theme.sky[0]); skyGrd.addColorStop(1, theme.sky[1]);
+    ctx.fillStyle = skyGrd; ctx.fillRect(0,0, width, height);
+    cityBuildings.forEach(b => { 
+        b.x -= gameSpeed * 0.15 * dt; if(b.x < -300) b.x = width + 200; ctx.fillStyle = b.color; ctx.fillRect(b.x, height-60-b.h, b.w, b.h);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.3)"; for(let r=0; r<b.h/35-1; r++) { for(let c=0; c<b.w/30-1; c++) { ctx.fillRect(b.x + 12 + c*25, height-60-b.h + 20 + r*35, 12, 15); } }
+    });
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(0, height-60, width, 60);
+}
+
+// --- 障礙物物件庫 ---
+class Obs {
+    constructor(startX, forceType = null) {
+        const types = [
+            {n:'椅',w:70,h:100,p:'g'}, {n:'檔',w:85,h:95,p:'g'}, {n:'車',w:160,h:105,p:'g'}, {n:'同',w:85,h:145,p:'g'}, {n:'貓',w:65,h:65,p:'g'}, {n:'印',w:115,h:110,p:'g'}, {n:'掃',w:60,h:110,p:'g'}, {n:'桶',w:75,h:75,p:'g'},
+            {n:'雞',w:50,h:45,p:'g',b:true,v:500}, {n:'咖',w:65,h:80,p:'g',b:true,v:500}, {n:'堡',w:85,h:80,p:'g',b:true,v:500}, {n:'火',w:120,h:200,p:'a',b:true,v:500},
+            {n:'袋',w:60,h:75,p:'g'}, {n:'鞋',w:75,h:45,p:'g'}, {n:'鍋',w:80,h:75,p:'g'}, 
+            {n:'鴿',w:45,h:40,p:'g'},
+            {n:'婆',w:65,h:110,p:'g',fast:true}
+        ];
+        
+        let t;
+        if(forceType) {
+            t = types.find(it => it.n === forceType);
+        } else {
+            let rand = Math.random();
+            // 提高圓夢火圈 (火) 的權重：增加 20% 出現率
+            if (rand < 0.20) {
+                t = types.find(it => it.n === '火');
+            } else if (score >= 5000 && rand < 0.30) { 
+                // 5000 分挑戰：貓、鞋、鍋、袋 頻率再加 10% (0.2 + 0.1)
+                const specials = ['貓', '鞋', '鍋', '袋'];
+                const target = specials[Math.floor(Math.random() * specials.length)];
+                t = types.find(it => it.n === target);
+            } else if (rand < 0.1) {
+                t = types[16]; // 婆婆 10%
+            } else {
+                const list = types.slice(0, 16);
+                t = list[Math.floor(Math.random() * list.length)];
+            }
+        }
+        
+        this.n=t.n; this.w=t.w; this.h=t.h; this.isB=!!t.b; this.val=t.v||0; this.hasC=false; this.fast=!!t.fast;
+        this.x = startX || width + 600; 
+        // 圓夢環高度：提升至 360-400 空中範圍，跳躍可達
+        this.y=(t.p==='g') ? height-60-this.h : height-(360+Math.random()*40);
+        this.isSpecialTarget = ['貓', '鞋', '鍋', '袋'].includes(this.n);
+    }
+    update(dt) { 
+        let spdMult = (this.fast ? 1.45 : 0.75);
+        if (score >= 5000 && this.isSpecialTarget) spdMult *= 1.05;
+        this.x -= (gameSpeed * spdMult) * dt; 
+    }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y);
+        ctx.shadowBlur = 0; 
+        switch(this.n) {
+            case '椅':
+                ctx.fillStyle="#3b82f6"; ctx.beginPath(); ctx.roundRect(15, 0, 45, 45, 8); ctx.fill(); 
+                ctx.fillStyle="#1e40af"; ctx.beginPath(); ctx.roundRect(10, 45, 55, 12, 4); ctx.fill(); 
+                ctx.fillStyle="#94a3b8"; ctx.fillRect(35, 57, 6, 25); ctx.fillStyle="#475569"; ctx.fillRect(15, 82, 46, 5); 
+                ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(20, 92, 5, 0, Math.PI*2); ctx.arc(56, 92, 5, 0, Math.PI*2); ctx.fill();
+                break;
+            case '檔':
+                ctx.fillStyle="#059669"; ctx.beginPath(); ctx.roundRect(0, 10, this.w, this.h-10, 8); ctx.fill();
+                ctx.fillStyle="#10b981"; ctx.beginPath(); ctx.roundRect(0, 0, 35, 15, 4); ctx.fill();
+                ctx.fillStyle="#fff"; ctx.font="bold 14px 'Microsoft JhengHei'"; ctx.textAlign="center"; ctx.fillText("租賃申報", this.w/2, 60);
+                break;
+            case '車':
+                ctx.fillStyle="#facc15"; ctx.beginPath(); ctx.roundRect(0, 45, 45, 45, 5); ctx.fill(); 
+                ctx.beginPath(); ctx.roundRect(45, 10, 115, 85, 8); ctx.fill(); 
+                ctx.fillStyle="#333"; ctx.fillRect(10, 55, 25, 20); 
+                ctx.beginPath(); ctx.arc(30, 95, 14, 0, Math.PI*2); ctx.arc(120, 95, 14, 0, Math.PI*2); ctx.fill();
+                break;
+            case '同':
+                ctx.fillStyle="#ffe0bd"; ctx.beginPath(); ctx.arc(42, 35, 25, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle="#ffffff"; ctx.beginPath(); ctx.roundRect(17, 55, 50, 55, 8); ctx.fill(); 
+                ctx.fillStyle="#059669"; ctx.beginPath(); ctx.moveTo(37, 55); ctx.bezierCurveTo(34, 65, 27, 65, 27, 55); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(47, 55); ctx.bezierCurveTo(50, 65, 57, 65, 57, 55); ctx.fill();
+                ctx.fillStyle="#ffe0bd"; ctx.beginPath(); ctx.roundRect(10, 65, 10, 22, 5); ctx.fill(); 
+                ctx.fillStyle="#ffe0bd"; ctx.beginPath(); ctx.roundRect(63, 65, 10, 22, 5); ctx.fill(); 
+                ctx.fillStyle="#d2b48c"; ctx.fillRect(20, 110, 18, 25); ctx.fillRect(46, 110, 18, 25); 
+                ctx.fillStyle="#000"; ctx.fillRect(20, 135, 18, 10); ctx.fillRect(46, 135, 18, 10); 
+                ctx.fillStyle="#2d3436"; ctx.beginPath(); ctx.arc(42, 35, 28, Math.PI, 0); ctx.fill(); 
+                ctx.beginPath(); ctx.moveTo(15, 35); ctx.bezierCurveTo(22, 18, 62, 18, 69, 35); ctx.fill(); 
+                ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(34, 38, 2.5, 0, Math.PI*2); ctx.arc(50, 38, 2.5, 0, Math.PI*2); ctx.fill();
+                break;
+            case '貓':
+                // 貓咪視覺：縮小體型，增加眼睛與尾巴
+                ctx.fillStyle="#fb923c";
+                ctx.beginPath(); ctx.ellipse(30, 40, 22, 14, 0, 0, Math.PI*2); ctx.fill(); // 身體
+                ctx.beginPath(); ctx.arc(15, 35, 14, 0, Math.PI*2); ctx.fill(); // 頭
+                ctx.beginPath(); ctx.moveTo(8, 25); ctx.lineTo(12, 10); ctx.lineTo(18, 25); ctx.fill(); 
+                ctx.beginPath(); ctx.moveTo(20, 25); ctx.lineTo(24, 10); ctx.lineTo(30, 25); ctx.fill(); 
+                ctx.strokeStyle="#fb923c"; ctx.lineWidth=5; ctx.lineCap="round";
+                ctx.beginPath(); ctx.moveTo(48, 40); ctx.quadraticCurveTo(65, 20, 60, 50); ctx.stroke(); // 尾巴
+                ctx.fillStyle="#000";
+                ctx.beginPath(); ctx.arc(11, 34, 1.8, 0, Math.PI * 2); ctx.fill(); // 眼
+                ctx.beginPath(); ctx.arc(19, 34, 1.8, 0, Math.PI * 2); ctx.fill(); // 眼
+                ctx.fillStyle="#fb923c";
+                ctx.beginPath(); ctx.ellipse(20, 50, 5, 10, 0, 0, Math.PI*2); ctx.fill(); // 腳相連
+                ctx.beginPath(); ctx.ellipse(30, 52, 5, 10, 0, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(40, 52, 5, 10, 0, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(50, 50, 5, 10, 0, 0, Math.PI*2); ctx.fill();
+                break;
+            case '印':
+                ctx.fillStyle="#e2e8f0"; ctx.beginPath(); ctx.roundRect(0, 15, 100, 80, 5); ctx.fill(); 
+                ctx.fillStyle="#94a3b8"; ctx.beginPath(); ctx.roundRect(0, 5, 100, 15, 3); ctx.fill(); 
+                ctx.fillStyle="#3b82f6"; ctx.fillRect(75, 25, 15, 10); ctx.fillStyle="#fff"; ctx.fillRect(15, 55, 70, 4); ctx.fillRect(15, 58, 60, 15);
+                break;
+            case '掃':
+                ctx.fillStyle="#78350f"; ctx.fillRect(25, 0, 10, 70); 
+                ctx.fillStyle="#fde047"; ctx.beginPath(); ctx.moveTo(20, 70); ctx.lineTo(40, 70); ctx.lineTo(55, 110); ctx.lineTo(5, 110); ctx.closePath(); ctx.fill();
+                ctx.strokeStyle="rgba(0,0,0,0.2)"; ctx.lineWidth=1.5;
+                for(let i=10; i<=50; i+=10) { ctx.beginPath(); ctx.moveTo(20 + i/2.5, 70); ctx.lineTo(i, 110); ctx.stroke(); }
+                break;
+            case '桶':
+                ctx.fillStyle="#3b82f6"; ctx.beginPath(); ctx.moveTo(5, 5); ctx.lineTo(70, 5); ctx.lineTo(60, 75); ctx.lineTo(15, 75); ctx.closePath(); ctx.fill();
+                ctx.strokeStyle="#cbd5e1"; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(37, 5, 25, Math.PI, 0); ctx.stroke();
+                ctx.fillStyle="#000"; ctx.fillRect(30, -22, 14, 5); // 握環
+                break;
+            case '袋':
+                // 垃圾袋：水滴狀袋身 + 反向耳結 (/ \)
+                ctx.fillStyle="#334155";
+                ctx.beginPath();
+                ctx.moveTo(30, 20); 
+                ctx.bezierCurveTo(55, 20, 60, 50, 55, 65); 
+                ctx.bezierCurveTo(50, 75, 10, 75, 5, 65); 
+                ctx.bezierCurveTo(0, 50, 5, 20, 30, 20); 
+                ctx.fill();
+                ctx.save(); ctx.translate(20, 15); ctx.rotate(Math.PI/6); ctx.beginPath(); ctx.ellipse(0,0,10,5,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+                ctx.save(); ctx.translate(40, 15); ctx.rotate(-Math.PI/6); ctx.beginPath(); ctx.ellipse(0,0,10,5,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+                break;
+            case '鞋':
+                ctx.fillStyle="#ef4444"; ctx.beginPath();
+                ctx.moveTo(5, 40); ctx.lineTo(70, 40); ctx.lineTo(65, 15); ctx.quadraticCurveTo(45, 5, 25, 35); ctx.closePath(); ctx.fill();
+                ctx.fillStyle="#fff"; ctx.beginPath(); ctx.roundRect(5, 40, 65, 8, 4); ctx.fill();
+                ctx.strokeStyle="#ccc"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(35, 20); ctx.lineTo(45, 30); ctx.stroke();
+                break;
+            case '鍋':
+                // 電鍋：黑色側把手與頂提把
+                ctx.fillStyle="#ef4444"; ctx.beginPath(); ctx.roundRect(10, 28, 60, 45, 8); ctx.fill();
+                ctx.fillStyle="#cbd5e1"; ctx.beginPath(); ctx.ellipse(40, 28, 32, 10, 0, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle="#000"; 
+                ctx.fillRect(5, 45, 5, 15); ctx.fillRect(70, 45, 5, 15); 
+                ctx.beginPath(); ctx.arc(40, 15, 6, 0, Math.PI*2); ctx.fill();
+                break;
+            case '鴿':
+                ctx.fillStyle="#94a3b8"; ctx.beginPath(); ctx.ellipse(25, 30, 20, 14, 0, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(12, 22, 11, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle="#f97316"; ctx.beginPath(); ctx.moveTo(2, 22); ctx.lineTo(8, 18); ctx.lineTo(8, 26); ctx.fill();
+                ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(10, 20, 1.5, 0, Math.PI*2); ctx.fill();
+                break;
+            case '婆':
+                ctx.fillStyle="#ffe0bd"; ctx.beginPath(); ctx.arc(32, 35, 16, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle="#000"; ctx.beginPath(); ctx.arc(28, 33, 2, 0, Math.PI*2); ctx.arc(36, 33, 2, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle="#94a3b8"; ctx.beginPath(); ctx.arc(32, 19, 10, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle="#f472b6"; ctx.beginPath(); ctx.roundRect(17, 51, 30, 45, 8); ctx.fill(); 
+                ctx.fillStyle="#000"; ctx.fillRect(22, 96, 7, 14); ctx.fillRect(37, 96, 7, 14); 
+                break;
+            case '雞':
+                ctx.fillStyle="#92400e"; ctx.beginPath(); ctx.ellipse(20, 18, 26, 18, Math.PI/8, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle="#fff"; ctx.beginPath(); ctx.roundRect(38, 24, 18, 10, 4); ctx.fill(); 
+                ctx.beginPath(); ctx.arc(58, 22, 6, 0, Math.PI*2); ctx.arc(58, 34, 6, 0, Math.PI*2); ctx.fill(); 
+                break;
+            case '咖':
+                ctx.fillStyle="#ffffff"; ctx.beginPath(); ctx.moveTo(10,5); ctx.lineTo(55,5); ctx.lineTo(48,75); ctx.lineTo(17,75); ctx.closePath(); ctx.fill();
+                ctx.fillStyle="#059669"; ctx.beginPath(); ctx.arc(32, 40, 18, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle="#f3f4f6"; ctx.beginPath(); ctx.roundRect(8, 0, 50, 10, 5); ctx.fill();
+                break;
+            case '堡':
+                ctx.fillStyle="#fbbf24"; ctx.beginPath(); ctx.ellipse(42, 15, 42, 16, 0, 0, Math.PI, true); ctx.fill(); 
+                ctx.fillStyle="#22c55e"; ctx.fillRect(5, 26, 74, 8); ctx.fillStyle="#fde047"; ctx.fillRect(8, 31, 68, 4); 
+                ctx.fillStyle="#78350f"; ctx.beginPath(); ctx.roundRect(5, 35, 74, 16, 4); ctx.fill(); 
+                ctx.fillStyle="#fbbf24"; ctx.beginPath(); ctx.ellipse(42, 58, 42, 13, 0, 0, Math.PI); ctx.fill(); 
+                break;
+            case '火':
+                // 圓夢火圈加強發光
+                ctx.shadowBlur = 25; ctx.shadowColor = "#f97316"; 
+                ctx.lineWidth=20; ctx.strokeStyle="#f97316"; 
+                ctx.beginPath(); ctx.ellipse(60, 100, 60, 100, 0, 0, Math.PI*2); ctx.stroke(); 
+                ctx.lineWidth = 7; ctx.strokeStyle = "#ffffff"; ctx.fillStyle = "#fb923c";
+                ctx.font = "bold 34px 'Arial Black'"; ctx.textAlign = "center"; 
+                ctx.strokeText("Dream", 60, 110); ctx.fillText("Dream", 60, 110); 
+                ctx.shadowBlur = 0;
+                for(let i=0; i<8; i++) { 
+                    let ang = (frameCount * 0.12 + i * (Math.PI/4)); 
+                    ctx.fillStyle=["#ef4444","#f59e0b","#fde047"][i%3]; 
+                    ctx.beginPath(); ctx.arc(60 + Math.cos(ang)*65, 100 + Math.sin(ang)*105, 10, 0, Math.PI*2); ctx.fill(); 
+                }
+                break;
+        }
+        ctx.restore();
+    }
+}
+
+function startGame() { 
+    initAudio(); 
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    isRunning=true; score=0; frameCount=0; isWin=false; gameSpeed=8.5; obstacles=[]; heartEffects=[]; themeCounter=0; currentTheme='day'; 
+    warmupTime=60; uiOverlay.classList.add('hidden'); uiScore.classList.add('hidden'); 
+    player.y=height-140; player.vy=0; lastTime=performance.now(); 
+    
+    // 第一秒必定出現火圈
+    obstacles.push(new Obs(width + 100, '火')); 
+    nextSpawn = 50; 
+    
+    if (!audioUnlocked) unlockAudio();
+    bgmIdx = 0; 
+}
+
+function gameOver() { 
+    if(!isRunning || isWin || warmupTime > 0) return; 
+    isRunning = false; playDeathSound(); 
+    uiTitle.innerHTML = "透過 Dream 能量圈加持，<br>圓夢秘書就是你！"; 
+    uiScore.innerText = `最後得分：${score}`; uiScore.classList.remove('hidden'); uiOverlay.classList.remove('hidden'); 
+}
+
+function gameLoop(time) {
+    if(!lastTime) { lastTime = time; requestAnimationFrame(gameLoop); return; }
+    const dt = Math.min((time - lastTime) / (1000/60), 1.25); 
+    lastTime = time;
+    ctx.clearRect(0,0,width,height); drawScene(dt);
+    if(isRunning) {
+        frameCount += dt; if(warmupTime > 0) warmupTime -= dt;
+        if(Math.floor(frameCount) % 5 === 0) { 
+            score++; scoreBoard.innerText = `SCORE: ${score}`; 
+            if(score > 0 && score % THEME_INTERVAL === 0) {
+                const ts=['day','sunrise','night']; themeCounter=(themeCounter+1)%ts.length; currentTheme=ts[themeCounter];
+            }
+            if(score >= WIN_SCORE) { 
+                isWin=true; isRunning=false; playWinSound();
+                uiTitle.innerHTML="秘書的跑酷日常辛苦你了！<br>恭喜闖關成功！"; 
+                uiScore.innerText=`得分：${score}`; uiScore.classList.remove('hidden'); 
+                uiOverlay.classList.remove('hidden'); 
+            }
+        }
+        gameSpeed = baseSpeed + (score / 3500);
+        // 調緊密集度：生成間隔縮小，路還是能走
+        if(frameCount >= nextSpawn) { 
+            obstacles.push(new Obs()); 
+            nextSpawn = frameCount + 55 + Math.random()*45; 
+        }
+        player.update(dt);
+        for(let i=obstacles.length-1; i>=0; i--) {
+            let o=obstacles[i]; o.update(dt); o.draw();
+            let pBox = { x: player.x + 8, y: player.y + 8, w: player.w - 16, h: player.h - 16 };
+            let oBox = { x: o.x + 5, y: o.y + 5, w: o.w - 10, h: o.h - 10 };
+            if (pBox.x < oBox.x + oBox.w && pBox.x + pBox.w > oBox.x && pBox.y < oBox.y + oBox.h && pBox.y + pBox.h > oBox.y) {
+                if (o.isB && !o.hasC) { 
+                    score += o.val; o.hasC = true; playCoinSound(); spawnBonusText(o.x, o.y, `+500！`, "#fbbf24");
+                    for(let k=0; k<15; k++) heartEffects.push({ x: o.x+o.w/2, y: o.y+o.h/2, vx:(Math.random()-0.5)*15, vy:-5-Math.random()*15, size:8+Math.random()*10, opacity:1 });
+                    obstacles.splice(i, 1); continue; 
+                } else if (!o.isB) {
+                    if (warmupTime > 0) { obstacles.splice(i, 1); continue; } else { gameOver(); }
+                }
+            }
+            if(o.x < -400) obstacles.splice(i,1);
+        }
+    }
+    for(let i=heartEffects.length-1; i>=0; i--) { 
+        let h = heartEffects[i]; h.x += h.vx; h.y += h.vy; h.vy += 0.4; h.opacity -= 0.03; 
+        drawHeart(h.x, h.y, Math.max(0.1, h.size), `rgba(255, 215, 0, ${h.opacity})`); 
+        if(h.opacity <= 0) heartEffects.splice(i,1); 
+    }
+    player.draw(); requestAnimationFrame(gameLoop);
+}
+
+function spawnBonusText(x, y, txt, col) { let e=document.createElement('div'); e.className='bonus-text'; e.innerText=txt; e.style.color=col; e.style.left=x+'px'; e.style.top=y+'px'; container.appendChild(e); setTimeout(()=>e.remove(), 800); }
+function resize() { width=container.clientWidth; height=container.clientHeight; canvas.width=width; canvas.height=height; initBuildings(); }
+
+window.onload = () => { 
+    resize(); window.addEventListener('resize', resize); 
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); player.jump(); unlockAudio(); }, {passive:false}); 
+    canvas.addEventListener('mousedown', (e) => { player.jump(); unlockAudio(); }); 
+    bgmToggle.onclick = (e) => { e.stopPropagation(); unlockAudio(); isMusicOn=!isMusicOn; bgmToggle.innerText=isMusicOn?"🔊 音樂: 開":"🔇 音樂: 關"; }; 
+    requestAnimationFrame(gameLoop); 
+};
+</script>
+</body>
+</html>
